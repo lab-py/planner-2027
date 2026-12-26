@@ -1,0 +1,8 @@
+node_modules/
+dist/
+server/data/
+.tmp-skills/
+.tmp-payload/
+*.log
+shots/
+.DS_Store
