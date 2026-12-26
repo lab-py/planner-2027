@@ -1,45 +1,43 @@
-# Publie le planner en ligne : une application web + API hébergée sur Hugging Face Spaces (Docker, gratuit).
-# Prérequis dans le dépôt GitHub (Settings > Secrets and variables > Actions) :
-#   HF_TOKEN  : jeton Hugging Face avec le droit d'écrire (write).
-#   HF_SPACE  : identifiant du Space, par exemple votrepseudo/planner-2027.
 name: Publier le planner en ligne
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'deploy/**'
+      - 'server/**'
+      - 'shared/**'
+      - 'web/**'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 concurrency:
-  group: deploy-planner
+  group: deploy-huggingface
   cancel-in-progress: true
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Récupérer le code
+      - name: Recuperer le code
         uses: actions/checkout@v4
-
-      - name: Vérifier qu'un explorateur de fichiers fonctionne
-        run: curl -fSL https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/bee.jpg -o bee-test.jpg
 
       - name: Installer Node
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
+          cache: 'npm'
 
-      - name: Installer les dépendances
+      - name: Installer les dependances
         run: npm ci
 
-      - name: Vérifier (types, tests, build)
+      - name: Verifier le code
         run: npm run check
 
-      - name: Préparer le dossier du Space
+      - name: Preparer les fichiers du Space
         run: |
           set -euo pipefail
-          SPACE="${{ secrets.HF_SPACE }}"
-          if [ -z "${SPACE:-}" ]; then echo "Le secret HF_SPACE est manquant (ex. votrepseudo/planner-2027)."; exit 1; fi
           STAGE="$(mktemp -d)"
           cp -r deploy/. "$STAGE/"
           cp -r shared "$STAGE/shared"
@@ -53,14 +51,20 @@ jobs:
       - name: Envoyer le code vers Hugging Face Spaces
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ secrets.HF_SPACE }}
+          GIT_LFS_SKIP_SMUDGE: '1'
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_ASKPASS: /bin/false
         run: |
           set -euo pipefail
-          if [ -z "${HF_TOKEN:-}" ]; then echo "Le secret HF_TOKEN est manquant."; exit 1; fi
-          SPACE="${{ secrets.HF_SPACE }}"
+          if [ -z "${HF_TOKEN:-}" ] || [ -z "${HF_SPACE:-}" ]; then
+            echo "::error::Ajoutez les secrets GitHub HF_TOKEN et HF_SPACE (onglet Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
           cd "$STAGE_PATH"
           git init -q -b main
-          git config user.email "deploy@users.noreply.github.com"
-          git config user.name "planner-2027 deploy"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "Planner 2027 : publication automatique"
-          git push --force "https://huggingface:${HF_TOKEN}@huggingface.co/spaces/${SPACE}" HEAD:main
+          git commit -q -m "Deploiement $«${GITHUB_SHA::7}» — ${{ github.event.head_commit.message || 'lancement manuel' }}"
+          git push --force "https://huggingface:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" HEAD:main
